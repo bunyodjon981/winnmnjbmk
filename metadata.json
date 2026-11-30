@@ -1,0 +1,8 @@
+{
+  "name": "Doʻst Arena",
+  "description": "20 xil professional stol va arkada oʻyinlari: botga qarshi yoki Wi-Fi Hotspot orqali ikki qurilmada chat va ovozli xabarlar bilan oflayn oʻynang.",
+  "requestFramePermissions": [
+    "microphone"
+  ],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

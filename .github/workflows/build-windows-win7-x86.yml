@@ -1,0 +1,115 @@
+name: Build Windows 7 32-bit EXE & Installer
+
+on:
+  push:
+    branches: [ main, master ]
+    tags: [ 'v*' ]
+  workflow_dispatch:
+
+jobs:
+  build-win7-x86:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21 for Gradle build
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Set up Gradle 9.3.1
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.3.1'
+
+      - name: Run Desktop tests and build Java 8 JAR
+        run: gradle :desktop:test :desktop:jar
+
+      - name: Install Launch4j and Inno Setup
+        run: choco install launch4j innosetup -y
+
+      - name: Download 32-bit JRE 8 (Windows 7 x86 compatible)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path "desktop\installer\build\package" | Out-Null
+          $jreUrl = "https://api.adoptium.net/v3/binary/latest/8/ga/windows/x86/jre/hotspot/normal/eclipse"
+          Invoke-WebRequest -Uri $jreUrl -OutFile "jre8-x86.zip"
+          Expand-Archive -Path "jre8-x86.zip" -DestinationPath "jre8-extract" -Force
+          $jreFolder = Get-ChildItem -Path "jre8-extract" -Directory | Select-Object -First 1
+          Move-Item -Path $jreFolder.FullName -Destination "desktop\installer\build\package\jre"
+
+      - name: Build DostArena.exe (32-bit Windows 7) with Launch4j
+        shell: pwsh
+        run: |
+          $jarPath = (Resolve-Path "desktop\build\libs\DostArenaDesktop.jar").Path
+          $exePath = (Resolve-Path "desktop\installer\build\package").Path + "\DostArena.exe"
+          $icoPath = (Resolve-Path "desktop\installer\DostArena.ico").Path
+
+          $cfg = @"
+          <launch4jConfig>
+            <dontWrapJar>false</dontWrapJar>
+            <headerType>gui</headerType>
+            <jar>$jarPath</jar>
+            <outfile>$exePath</outfile>
+            <errTitle>Do'st Arena</errTitle>
+            <cmdLine></cmdLine>
+            <chdir>.</chdir>
+            <priority>normal</priority>
+            <downloadUrl>https://adoptium.net/</downloadUrl>
+            <supportUrl></supportUrl>
+            <stayAlive>false</stayAlive>
+            <restartOnCrash>false</restartOnCrash>
+            <manifest></manifest>
+            <icon>$icoPath</icon>
+            <jre>
+              <path>jre</path>
+              <requiresJdk>false</requiresJdk>
+              <requires64Bit>false</requires64Bit>
+              <minVersion>1.8.0</minVersion>
+              <maxVersion></maxVersion>
+              <initialHeapSize>128</initialHeapSize>
+              <maxHeapSize>512</maxHeapSize>
+            </jre>
+            <versionInfo>
+              <fileVersion>1.0.0.0</fileVersion>
+              <txtFileVersion>1.0.0</txtFileVersion>
+              <fileDescription>Do'st Arena - 20 xil Wi-Fi va Bot o'yinlari</fileDescription>
+              <copyright>Do'st Arena</copyright>
+              <productVersion>1.0.0.0</productVersion>
+              <txtProductVersion>1.0.0</txtProductVersion>
+              <productName>Do'st Arena</productName>
+              <internalName>DostArena</internalName>
+              <originalFilename>DostArena.exe</originalFilename>
+            </versionInfo>
+          </launch4jConfig>
+          "@
+          $cfg | Out-File -FilePath "launch4j-config.xml" -Encoding UTF8
+          $l4j = (Get-Command launch4jc -ErrorAction SilentlyContinue).Source
+          if (-not $l4j) { $l4j = "C:\Program Files (x86)\Launch4j\launch4jc.exe" }
+          if (-not (Test-Path $l4j)) { $l4j = "C:\Program Files\Launch4j\launch4jc.exe" }
+          & $l4j "launch4j-config.xml"
+
+      - name: Build Windows 7 32-bit Auto-Installer EXE (Inno Setup)
+        shell: pwsh
+        run: |
+          $iscc = (Get-Command ISCC -ErrorAction SilentlyContinue).Source
+          if (-not $iscc) { $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" }
+          if (-not (Test-Path $iscc)) { $iscc = "C:\Program Files\Inno Setup 6\ISCC.exe" }
+          & $iscc "desktop\installer\DostArenaSetup.iss"
+
+      - name: Create Portable ZIP
+        shell: pwsh
+        run: |
+          Compress-Archive -Path "desktop\installer\build\package\*" -DestinationPath "desktop\installer\build\DostArena-Win7-32bit-Portable.zip" -Force
+
+      - name: Upload Windows 7 32-bit Setup EXE & Portable ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: DostArena-Windows7-32bit
+          path: |
+            desktop/installer/build/installer/DostArena-Win7-32bit-Setup.exe
+            desktop/installer/build/DostArena-Win7-32bit-Portable.zip
+          retention-days: 90
